@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="base" x2=".95" y2=".75">
+      <stop stop-color="#20143e"/><stop offset=".43" stop-color="#302058"/><stop offset="1" stop-color="#100e2f"/>
+    </linearGradient>
+    <linearGradient id="satin" x1=".2" x2=".72" y2="1">
+      <stop stop-color="#d2b6ff"/><stop offset=".12" stop-color="#9772fc"/>
+      <stop offset=".29" stop-color="#5b3fc8"/><stop offset=".55" stop-color="#322071"/>
+      <stop offset=".76" stop-color="#211442"/><stop offset="1" stop-color="#271345"/>
+    </linearGradient>
+    <linearGradient id="rose" x1=".88" y1=".06" x2=".12" y2=".84">
+      <stop stop-color="#ffc5d8"/><stop offset=".13" stop-color="#cf82fa"/>
+      <stop offset=".32" stop-color="#7e4edc"/><stop offset=".62" stop-color="#38216c"/>
+      <stop offset=".9" stop-color="#171331"/>
+    </linearGradient>
+    <linearGradient id="ocean" x1=".33" y1="0" x2=".6" y2=".98">
+      <stop stop-color="#cfbaff"/><stop offset=".07" stop-color="#a080ff"/>
+      <stop offset=".25" stop-color="#7658ed"/><stop offset=".5" stop-color="#5035b0"/>
+      <stop offset=".82" stop-color="#27205e"/><stop offset="1" stop-color="#15143c"/>
+    </linearGradient>
+    <radialGradient id="shade">
+      <stop stop-color="#110e25" stop-opacity=".53"/><stop offset="1" stop-color="#13092d" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="43"/></filter>
+    <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".64" numOctaves="3" stitchTiles="stitch"/></filter>
+    <path id="ribbon" d="M-100 70 C370 53 186 761 840 644 S1200 -60 1690 86 L1710 1160 H-100Z"/>
+    <path id="front" d="M-250 480 C323 105 268 1015 962 698 C1357 518 1327 134 1880 271 L1820 1240 H-280Z"/>
+    <path id="p" d="M-110 470 C294 140 310 1070 963 716 C1360 510 1337 140 1750 284"/>
+    <g id="stripes" fill="none" stroke="#efcfff" stroke-width="1.15">
+      <use href="#p"/><use href="#p" y="7"/><use href="#p" y="14"/><use href="#p" y="21"/>
+      <use href="#p" y="28"/><use href="#p" y="35"/><use href="#p" y="42"/><use href="#p" y="49"/>
+    </g>
+  </defs>
+  <path fill="url(#base)" d="M0 0h1600v900H0z"/>
+  <path fill="url(#satin)" d="M-200-200C183 574 463 148 684-155Z" opacity=".48" filter="url(#glow)"/>
+  <path fill="url(#rose)" d="M440 990C1437 583 897 95 1601-109L1800 937Z" filter="url(#glow)"/>
+  <use href="#ribbon" fill="url(#satin)" y="-48" opacity=".65" filter="url(#glow)"/>
+  <use href="#ribbon" fill="url(#satin)"/>
+  <use href="#ribbon" fill="url(#rose)" y="10" opacity=".83"/>
+  <use href="#ribbon" fill="none" stroke="#fde4fb" stroke-width="3" opacity=".34"/>
+  <use href="#front" fill="#28175e" y="-70" filter="url(#glow)"/>
+  <use href="#front" fill="url(#ocean)" y="-9"/>
+  <use href="#front" fill="url(#rose)" opacity=".68"/>
+  <use href="#stripes" opacity=".17"/><use href="#stripes" y="56" opacity=".1"/>
+  <use href="#stripes" y="112" opacity=".06"/><use href="#stripes" y="168" opacity=".05"/>
+  <path fill="url(#ocean)" d="M-140 564C270 326 413 1080 1120 912L840 1200H-130Z"/>
+  <path fill="url(#satin)" d="M801 979C1303 981 1325 482 1760 476V1080H650Z"/>
+  <ellipse cx="800" cy="430" rx="784" ry="630" fill="url(#shade)"/>
+  <path filter="url(#noise)" opacity=".09" d="M0 0h1600v900H0z"/>
+</svg>
