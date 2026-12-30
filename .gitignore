@@ -1,8 +1,42 @@
-# Python environment and caches
+# Dependencies and builds
+node_modules/
+dist/
+dist-ssr/
+build/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# Python environments and caches
 .venv/
+venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.local
+*.key
+*.pem
+.aws/
 
 # Local recordings and project archives
 /backend/uploads/
-/Cliply.zip
+*.webm
+*.mp4
+*.enc
+*.zip
+
+# Logs and editors
+*.log
+.idea/
+.vscode/
+.DS_Store
+*.swp

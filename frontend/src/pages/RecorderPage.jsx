@@ -7,7 +7,7 @@ import PreviewPanel from '../components/PreviewPanel'
 import { chooseScreen, Recording, stopStream } from '../modules/recorder'
 import { CanvasCompositor } from '../modules/compositor'
 
-const defaults = { mic: true, systemAudio: false, camera: false, resolution: 1080, fps: 60 }
+const defaults = { mic: false, systemAudio: false, monitor: false, desktop: false, camera: false, resolution: 1080, fps: 60 }
 
 export default function RecorderPage() {
     const [options, setOptions] = useState(defaults)
@@ -29,11 +29,15 @@ function Studio({ options, setOptions, onComplete }) {
     const [color, setColor] = useState('#ff586b')
     const [message, setMessage] = useState('')
     const [expanded, setExpanded] = useState(false)
+    const [capabilities, setCapabilities] = useState({})
     const canvas = useRef(null)
     const stage = useRef(null)
     const session = useRef(null)
 
     useEffect(() => {
+        const controller = new AbortController()
+        fetch('/api/desktop/capabilities', { signal: controller.signal })
+            .then(res => res.json()).then(setCapabilities).catch(() => {})
         const compositor = stage.current = new CanvasCompositor(canvas.current)
         function keydown(e) {
             if (e.key === 'Escape') setExpanded(false)
@@ -44,6 +48,7 @@ function Studio({ options, setOptions, onComplete }) {
         }
         window.addEventListener('keydown', keydown)
         return () => {
+            controller.abort()
             window.removeEventListener('keydown', keydown)
             session.current?.close()
             stopStream(compositor.video?.srcObject)
@@ -68,9 +73,9 @@ function Studio({ options, setOptions, onComplete }) {
     function change(field, value) {
         const next = { ...options, [field]: value }
         setOptions(next)
-        if (field === 'systemAudio' && source) {
+        if (['systemAudio', 'monitor', 'desktop'].includes(field) && source) {
             resetCapture()
-            setMessage('Choose the screen again to apply your system audio setting.')
+            setMessage('Choose the screen again to apply the new capture settings.')
         } else if (source && (field === 'resolution' || field === 'fps')) {
             stage.current.show(source, next.resolution, next.fps)
         }
@@ -93,7 +98,7 @@ function Studio({ options, setOptions, onComplete }) {
         setBusy(true)
         setMessage('')
         try {
-            const video = source || await chooseScreen(options.systemAudio)
+            const video = source || await chooseScreen(options)
             if (!stage.current) return stopStream(video.srcObject)
             if (!source) {
                 stage.current.show(video, options.resolution, options.fps)
@@ -104,12 +109,13 @@ function Studio({ options, setOptions, onComplete }) {
                     else if (stage.current) resetCapture()
                 }
             }
-            if (options.systemAudio && !video.srcObject.getAudioTracks().length) {
-                setMessage('No system audio was shared. Select a tab with audio enabled to include it.')
+            if (!startImmediately && options.systemAudio && !options.monitor && !video.srcObject.getAudioTracks().length) {
+                setMessage(capabilities.monitor ? 'The browser shared video only. Cliply will ask for desktop audio when you start.'
+                    : 'No audio was shared. Choose a tab with audio or turn off System audio.')
             }
             if (startImmediately) {
                 const capture = session.current = new Recording(stage.current)
-                await capture.start(options, onComplete, handleError)
+                await capture.start(options, onComplete, handleError, setMessage)
                 if (session.current === capture) setRecording(true)
             }
         } catch (error) {
@@ -127,6 +133,7 @@ function Studio({ options, setOptions, onComplete }) {
         }
     }
 
+    const desktopActive = options.desktop && source
     const aspect = source ? source.videoWidth / source.videoHeight : 16 / 9
     return (
         <>
@@ -140,7 +147,7 @@ function Studio({ options, setOptions, onComplete }) {
             <div className={'workspace' + (expanded ? ' expanded' : '')}>
                 <section className="panel studio" aria-label="Screen preview">
                     <div className={'stage' + (source ? ' selected' : '')}>
-                        <canvas ref={canvas} aria-label="Draw on screen preview" className={tool}
+                        <canvas ref={canvas} aria-label="Draw on screen preview" className={desktopActive ? 'concealed' : tool}
                             style={{ '--aspect': aspect }}
                             onPointerDown={event => {
                                 if (event.button !== 0 || !event.isPrimary) return
@@ -151,6 +158,12 @@ function Studio({ options, setOptions, onComplete }) {
                                 if (event.currentTarget.hasPointerCapture(event.pointerId)) stage.current.move(point(event))
                             }}
                             onLostPointerCapture={() => stage.current.end()} />
+                        {desktopActive && <div className="desktop-info">
+                            <MonitorUp size={32} />
+                            <strong>{recording ? 'Desktop drawing enabled' : 'Screen selected'}</strong>
+                            <small>{recording ? 'Use the floating toolbar over any app. Right-click to return to Pointer.'
+                                : 'Choose Start recording to show the desktop toolbar.'}</small>
+                        </div>}
                         <div className="preview-state">
                             <i className={recording && !paused ? 'red' : ''} />
                             {recording ? paused ? 'Paused' : 'Recording' : source ? 'Screen selected' : 'Preview'}
@@ -171,12 +184,13 @@ function Studio({ options, setOptions, onComplete }) {
                             </button>
                         )}
                     </div>
-                    <FloatingBar {...{ stage, tool, setTool, color, setColor }} />
+                    {options.desktop ? <div className="tools desktop-tip">Share the entire display to include desktop ink.</div>
+                        : <FloatingBar {...{ stage, tool, setTool, color, setColor }} />}
                 </section>
                 {recording ?
                     <RecordingPanel {...{ session, stage, options, paused, setPaused }} onStop={stop}
                         onDiscard={() => { if (window.confirm('Discard this recording?')) resetCapture() }} /> :
-                    <SetupPanel {...{ options, change, busy }} start={() => begin(true)} />}
+                    <SetupPanel {...{ options, change, busy, capabilities }} start={() => begin(true)} />}
             </div>
             <div className="footnote"><LockKeyhole size={15} />
                 {!source && tool !== 'cursor' ? 'Practice canvas. Select a screen to start fresh.' :

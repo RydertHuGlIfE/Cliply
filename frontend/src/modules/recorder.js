@@ -1,3 +1,5 @@
+import { openMonitor, openOverlay } from './desktop'
+
 export function stopStream(stream) {
     stream?.getTracks().forEach(track => track.stop())
 }
@@ -15,13 +17,19 @@ async function videoSource(stream) {
     }
 }
 
-export async function chooseScreen(systemAudio) {
+export async function chooseScreen({ systemAudio, monitor, desktop, resolution, fps }) {
     if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
         throw new Error('Screen capture needs a supported desktop browser on localhost or HTTPS.')
     }
     const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 60, max: 60 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: systemAudio,
+        video: {
+            frameRate: { ideal: fps, max: 60 },
+            width: { ideal: resolution * 16 / 9 }, height: { ideal: resolution },
+            ...(desktop && { displaySurface: 'monitor' }),
+        },
+        audio: systemAudio && !monitor ? { suppressLocalAudioPlayback: false } : false,
+        systemAudio: systemAudio && !monitor ? 'include' : 'exclude',
+        windowAudio: systemAudio && !monitor ? 'system' : 'exclude',
         selfBrowserSurface: 'exclude',
         preferCurrentTab: false,
     })
@@ -31,6 +39,8 @@ export async function chooseScreen(systemAudio) {
 export class Recording {
     constructor(stage) {
         this.stage = stage
+        this.controller = new AbortController()
+        this.meters = []
         this.streams = []
         this.chunks = []
     }
@@ -45,28 +55,84 @@ export class Recording {
         return stream
     }
 
-    async start(options, onStop, onError) {
+    async addAudio(options, screen, stream, notify) {
+        if (!options.systemAudio && !options.mic) return
+        const ctx = this.audioContext = new AudioContext()
+        await ctx.resume()
+        const destination = ctx.createMediaStreamDestination()
+        const input = track => ctx.createMediaStreamSource(new MediaStream([track]))
+        const attach = (name, source) => {
+            const analyser = ctx.createAnalyser()
+            analyser.fftSize = 1024
+            const samples = new Float32Array(analyser.fftSize)
+            source.connect(analyser).connect(destination)
+            this.meters.push({ name, level() {
+                analyser.getFloatTimeDomainData(samples)
+                let peak = 0
+                for (const sample of samples) peak = Math.max(peak, Math.abs(sample))
+                return Math.min(1, Math.sqrt(peak))
+            } })
+        }
+        if (options.systemAudio) {
+            const track = screen.getAudioTracks().find(t => t.readyState === 'live' && t.enabled)
+            if (track && !options.monitor) {
+                track.onended = () => notify('Browser audio ended. The screen is still recording.')
+                attach('Shared audio', input(track))
+            } else {
+                notify('Allow desktop audio in the system dialog to include sound from all apps.')
+                const monitor = await openMonitor(ctx, this.controller.signal,
+                    () => notify('Desktop audio disconnected. The screen is still recording.'))
+                attach('Desktop audio', monitor)
+                notify('')
+            }
+        }
+        if (options.mic) {
+            try {
+                const mic = await this.device({ audio: true })
+                attach('Microphone', input(mic.getAudioTracks()[0]))
+            } catch (err) {
+                if (this.closed) throw err
+                notify('Microphone unavailable. Recording will continue without it.')
+            }
+        }
+        if (this.meters.length) stream.addTrack(destination.stream.getAudioTracks()[0])
+    }
+
+    async start(options, onStop, onError, notify) {
         const stage = this.stage
         const screen = stage.video.srcObject
-        const audio = options.systemAudio ? screen.getAudioTracks() : []
-        if (options.mic) audio.push(...(await this.device({ audio: true })).getAudioTracks())
+        const track = screen.getVideoTracks()[0]
+        const surface = track.getSettings().displaySurface
+        if (options.desktop && surface && surface !== 'monitor') {
+            throw new Error('Choose Entire screen to include desktop drawings, or turn off Draw on desktop.')
+        }
         if (options.camera) {
             const source = await this.device({ video: { width: 640, height: 480 } })
             stage.camera = await videoSource(source)
         }
         if (this.closed || !screen.active) throw new Error('Screen sharing ended.')
-        const stream = stage.canvas.captureStream(options.fps)
-        this.streams.push(stream)
-        if (audio.length > 1) {
-            const ctx = this.audioContext = new AudioContext()
-            const destination = ctx.createMediaStreamDestination()
-            for (const track of audio) ctx.createMediaStreamSource(new MediaStream([track])).connect(destination)
-            await ctx.resume()
-            stream.addTrack(destination.stream.getAudioTracks()[0])
-        } else if (audio.length) {
-            stream.addTrack(audio[0])
+        // A monitor capture already contains Wayland ink. Record the native track
+        // directly so switching apps won't throttle video to the tab's paint rate.
+        const direct = options.desktop && !options.camera
+        if (direct) {
+            await track.applyConstraints({
+                frameRate: { ideal: options.fps, max: options.fps },
+                height: { ideal: options.resolution, max: options.resolution },
+                width: { ideal: options.resolution * 16 / 9, max: options.resolution * 16 / 9 },
+            })
+            stage.suspend()
         }
-        if (this.closed) throw new Error('Recording cancelled.')
+        // The compositor already paces draws at the selected frame rate. Capture each
+        // repaint, avoiding a second unsynchronised timer dropping alternate frames.
+        const stream = direct ? new MediaStream([track]) : stage.canvas.captureStream()
+        this.streams.push(stream)
+        await this.addAudio(options, screen, stream, notify)
+        if (options.desktop) {
+            await openOverlay(this.controller.signal,
+                () => notify('The desktop toolbar was closed. Screen capture is still running.'))
+        }
+        if (this.closed || !screen.active) throw new Error('Screen sharing ended.')
+        const audio = stream.getAudioTracks()
         const types = ['vp8', 'vp9'].map(codec => 'video/webm;codecs=' + codec + (audio.length ? ',opus' : ''))
         const mimeType = [...types, 'video/webm', 'video/mp4'].find(type => MediaRecorder.isTypeSupported(type))
         if (!mimeType) throw new Error('This browser cannot record WebM or MP4.')
@@ -118,6 +184,7 @@ export class Recording {
 
     close() {
         this.closed = true
+        this.controller.abort()
         this.stop()
         this.streams.forEach(stopStream)
         this.audioContext?.close()

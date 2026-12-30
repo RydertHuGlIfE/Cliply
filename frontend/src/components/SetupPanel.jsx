@@ -1,5 +1,5 @@
 import { createElement } from 'react'
-import { ChevronDown, CircleDot, Gauge, LoaderCircle, Mic, Monitor, Video, Volume2 } from 'lucide-react'
+import { ChevronDown, CircleDot, Gauge, LoaderCircle, Mic, Monitor, PencilLine, Video, Volume2 } from 'lucide-react'
 
 const devices = [
     ['mic', 'Microphone', Mic],
@@ -7,7 +7,7 @@ const devices = [
     ['camera', 'Webcam', Video],
 ]
 
-export default function SetupPanel({ options, change, start, busy }) {
+export default function SetupPanel({ options, change, start, busy, capabilities }) {
     return (
         <aside className="settings panel">
             <h2>Recording settings</h2>
@@ -16,6 +16,20 @@ export default function SetupPanel({ options, change, start, busy }) {
                     <button key={field} role="switch" type="button" aria-checked={options[field]}
                         className="setting" onClick={() => change(field, !options[field])}>
                         {createElement(icon)}{label}<span className="toggle" />
+                    </button>
+                )}
+                {options.systemAudio && capabilities.monitor && (
+                    <label className="audio-source">Audio source
+                        <select value={options.monitor ? 'monitor' : 'auto'} onChange={e => change('monitor', e.target.value === 'monitor')}>
+                            <option value="auto">Automatic</option>
+                            <option value="monitor">Desktop output</option>
+                        </select>
+                    </label>
+                )}
+                {capabilities.overlay && (
+                    <button key="desktop" role="switch" type="button" aria-checked={options.desktop}
+                        className="setting" onClick={() => change('desktop', !options.desktop)}>
+                        <PencilLine />Draw on desktop<span className="toggle" />
                     </button>
                 )}
                 <hr />

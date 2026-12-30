@@ -219,3 +219,13 @@ dialog p { font-size: 14px; }
   .expanded { padding: 7px; gap: 10px; }
   .expanded .settings { flex-wrap: wrap; gap: 9px; }
 }
+.concealed { visibility: hidden; }
+.desktop-info { position: absolute; text-align: center; display: grid; justify-items: center; gap: 12px; max-width: 80%; }
+.desktop-info strong { font-size: 21px; font-weight: 570; }
+.desktop-info small, .desktop-tip { font-size: 14px; color: var(--sub); }
+.desktop-info small { color: #cac9d3; }
+.desktop-tip { padding: 8px 16px; text-align: center; }
+.audio-source, .audio-level { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--sub); }
+.audio-source select { width: auto; border: 1px solid var(--edge); background: var(--field); appearance: auto; }
+.audio-level meter { width: 48%; }
+.expanded .audio-level { display: none; }

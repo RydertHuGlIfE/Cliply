@@ -1,10 +1,11 @@
+import { Ink } from '../../../desktop/ink.mjs'
+
 // Paint the screen, camera and ink into the same pixels MediaRecorder receives.
 export class CanvasCompositor {
     constructor(canvas) {
         this.canvas = canvas
         this.ctx = canvas.getContext('2d')
         this.ink = document.createElement('canvas')
-        this.history = []
         this.cameraSize = 0.24
         this.mirrored = true
         this.cameraPos = { x: 0.97, y: 0.95 }
@@ -14,7 +15,9 @@ export class CanvasCompositor {
     resize(width, height) {
         this.canvas.width = this.ink.width = width
         this.canvas.height = this.ink.height = height
-        this.clear()
+        this.marks = new Ink()
+        this.drag = null
+        this.redraw()
     }
 
     show(video, resolution, fps) {
@@ -42,9 +45,13 @@ export class CanvasCompositor {
         this.frame = requestAnimationFrame(this.loop)
     }
 
-    stop() {
+    suspend() {
         cancelAnimationFrame(this.frame)
         clearInterval(this.background)
+    }
+
+    stop() {
+        this.suspend()
         this.video = this.camera = null
         this.resize(1600, 900)
     }
@@ -96,7 +103,7 @@ export class CanvasCompositor {
             ctx.stroke()
             ctx.restore()
         }
-        if (this.history.length || this.stroke) ctx.drawImage(this.ink, 0, 0)
+        if (this.marks.strokes.length) ctx.drawImage(this.ink, 0, 0)
     }
 
     start(point, tool, color) {
@@ -107,7 +114,7 @@ export class CanvasCompositor {
                 this.drag = { x: point.x - x, y: point.y - y }
             return
         }
-        this.stroke = { tool, color, points: [point] }
+        this.marks.begin(point, tool, color, Math.max(this.canvas.width, this.canvas.height) / 1600)
         this.redraw()
     }
 
@@ -120,64 +127,29 @@ export class CanvasCompositor {
                 x: clamp((point.x - this.drag.x) / (width - size)),
                 y: clamp((point.y - this.drag.y) / (height - size)),
             }
-        } else if (this.stroke) {
-            this.stroke.points.push(point)
+        } else if (this.marks.move(point)) {
             this.redraw()
         }
     }
 
     end() {
         this.drag = null
-        if (this.stroke) this.history.push(this.stroke)
-        this.stroke = null
+        this.marks.end()
     }
 
     undo() {
-        this.history.pop()
+        this.marks.undo()
         this.redraw()
     }
 
     clear() {
-        this.history = []
-        this.stroke = this.drag = null
+        this.marks.clear()
         this.redraw()
     }
 
-    // Rebuild the ink layer only on edits, never for every video frame.
+    // Rebuild the ink layer on edits, never for every video frame.
     redraw() {
-        const ctx = this.ink.getContext('2d')
-        const { width, height } = this.ink
-        ctx.clearRect(0, 0, width, height)
-        const scale = Math.max(width, height) / 1600
-        for (const stroke of [...this.history, this.stroke]) {
-            if (!stroke) continue
-            const { tool, color, points } = stroke
-            const a = points[0], b = points.at(-1)
-            ctx.save()
-            ctx.strokeStyle = color
-            ctx.lineCap = ctx.lineJoin = 'round'
-            ctx.lineWidth = scale * (tool === 'eraser' ? 46 : tool === 'marker' ? 30 : 7)
-            if (tool === 'eraser') ctx.globalCompositeOperation = 'destination-out'
-            if (tool === 'marker') ctx.globalAlpha = 0.4
-            ctx.beginPath()
-            ctx.moveTo(a.x, a.y)
-            if (tool === 'box') {
-                ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y)
-            } else if (tool === 'arrow') {
-                const angle = Math.atan2(b.y - a.y, b.x - a.x)
-                const length = Math.min(scale * 34, Math.hypot(b.y - a.y, b.x - a.x) * 0.45)
-                ctx.lineTo(b.x, b.y)
-                for (const offset of [-0.55, 0.55]) {
-                    ctx.moveTo(b.x, b.y)
-                    ctx.lineTo(b.x - length * Math.cos(angle + offset), b.y - length * Math.sin(angle + offset))
-                }
-            } else {
-                for (const p of points) ctx.lineTo(p.x, p.y)
-                if (points.length === 1) ctx.lineTo(a.x + 0.01, a.y)
-            }
-            ctx.stroke()
-            ctx.restore()
-        }
+        this.marks.paint(this.ink.getContext('2d'), this.ink.width, this.ink.height)
         if (!this.video) this.paint()
     }
 }

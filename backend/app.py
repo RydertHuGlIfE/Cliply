@@ -13,7 +13,13 @@ from flask import Flask, Response, jsonify, request
 from werkzeug.http import parse_range_header
 from werkzeug.security import check_password_hash, generate_password_hash
 
+if __package__:
+    from .desktop_tools import desktop
+else:
+    from desktop_tools import desktop
+
 app = Flask(__name__)
+app.register_blueprint(desktop)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024**3
 UPLOAD_DIR = Path(__file__).parent / "uploads" / "temporary"
 TTL = 15 * 60
