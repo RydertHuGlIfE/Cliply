@@ -4,7 +4,7 @@ Capture your screen, draw over it while recording, and share short clips with a 
 
 ## Screenshots
 
-![Cliply recording setup with annotation toolbar and capture settings](docs/screenshots/recorder.png)
+<img width="714" height="958" alt="image" src="https://github.com/user-attachments/assets/4bb2cbeb-88b7-4cab-9eab-200a5c529c48" />
 
 ## Features
 
