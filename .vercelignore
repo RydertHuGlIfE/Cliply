@@ -1,0 +1,10 @@
+.venv
+.env*
+.aws
+backend/uploads
+**/node_modules
+**/dist
+**/__pycache__
+*.zip
+*.webm
+*.mp4

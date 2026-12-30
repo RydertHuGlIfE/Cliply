@@ -1,3 +1,4 @@
+import { hosted } from '../modules/cloud'
 import { useRef, useState } from 'react'
 import { CircleHelp, Moon, Sun, X } from 'lucide-react'
 
@@ -29,11 +30,14 @@ export default function Header() {
                     <button className="icon" aria-label="Close help" onClick={() => help.current.close()}><X /></button>
                 </div>
                 <h3>1. Choose your source</h3>
-                <p>Select a different tab or window to avoid a repeating preview. For desktop drawing, turn on Draw on desktop and share the entire display. For tab audio, enable audio in the browser picker.</p>
+                <p>Select a different tab or window to avoid a repeating preview. {!hosted && 'For desktop drawing, turn on Draw on desktop and share the entire display.'} For tab audio, enable audio in the browser picker.</p>
                 <h3>2. Record and annotate</h3>
-                <p>Press Start recording. Draw over the preview, or use the floating desktop toolbar. Right-click to return to Pointer and use other apps. Use the pointer tool to move your camera. Keep this tab visible for smoother capture.</p>
+                <p>Press Start recording. Draw over the preview. {!hosted && 'In the desktop toolbar, right-click to return to Pointer and use other apps.'} Use the pointer tool to move your camera. Keep this tab visible for smoother capture.</p>
                 <h3>3. Save or share</h3>
-                <p>Stop to review your clip. Download it locally or upload an encrypted copy. Send the link and password separately. Links expire after 15 minutes.</p>
+                <p>Stop to review your clip. Download it locally or upload a private copy. {hosted ? 'Use the uploader code and choose when to expire the link.' : 'Local links expire after 15 minutes.'} Send the link and password separately.</p>
+                <h3>Preview shortcuts</h3>
+                <div className="key-grid">{Object.entries({V:'Pointer', P:'Pen', H:'Highlight', A:'Arrow', B:'Box', E:'Eraser', F:'Expand', Space:'Pause'}).map(([key, action]) =>
+                    <span key={key}><kbd>{key}</kbd>{action}</span>)}</div>
             </dialog>
         </header>
     )

@@ -1,3 +1,4 @@
+import { cloud, hosted } from '../modules/cloud'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Clock, Download, LockKeyhole, Unlock } from 'lucide-react'
@@ -16,15 +17,18 @@ function Viewer({ id }) {
     const [error, setError] = useState('')
     const [unavailable, setUnavailable] = useState('')
     const api = '/api/video/' + id
-    const src = '/video/' + id
+    const src = unlocked?.playback || '/video/' + id
 
     useEffect(() => {
         const controller = new AbortController()
         let interval
-        fetch(api + '/info', { signal: controller.signal })
-            .then(async response => {
+        const load = hosted ? cloud('info', { id }, controller.signal) : fetch(api + '/info', { signal: controller.signal })
+            .then(response => {
                 if (!response.ok) throw Error('This recording has expired or the link is invalid.')
-                const data = await response.json()
+                return response.json()
+            })
+        load
+            .then(data => {
                 if (controller.signal.aborted) return
                 setInfo(data)
                 setTtl(data.ttl)
@@ -41,7 +45,7 @@ function Viewer({ id }) {
                 if (!controller.signal.aborted) setUnavailable(err.message)
             })
         return () => { controller.abort(); clearInterval(interval) }
-    }, [api])
+    }, [api, id])
 
     async function verify(event) {
         event.preventDefault()
@@ -49,6 +53,10 @@ function Viewer({ id }) {
         setBusy(true)
         setError('')
         try {
+            if (hosted) {
+                setUnlocked(await cloud('verify', { id, password }))
+                return
+            }
             const response = await fetch(api + '/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -58,7 +66,7 @@ function Viewer({ id }) {
             if (response.ok && data.success) setUnlocked(true)
             else if (response.status === 404) setUnavailable(data.error)
             else setError(data.error)
-        } catch { setError('Could not verify. Check your connection and try again.') }
+        } catch (err) { setError(err.message) }
         finally { setBusy(false) }
     }
 
@@ -83,7 +91,7 @@ function Viewer({ id }) {
                             {error && <p role="alert">{error}</p>}
                             <div className="spread">
                                 <p>{formatBytes(info.size)} &middot; Expires in {formatTime(ttl)}</p>
-                                <a className="secondary" download={'cliply.' + info.mime.split('/')[1]} href={src}><Download />Download</a>
+                                <a className="secondary" download={'cliply.' + info.mime.split('/')[1]} href={unlocked.download || src}><Download />Download</a>
                             </div>
                         </section>
                     )}

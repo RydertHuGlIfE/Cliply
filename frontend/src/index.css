@@ -229,3 +229,35 @@ dialog p { font-size: 14px; }
 .audio-source select { width: auto; border: 1px solid var(--edge); background: var(--field); appearance: auto; }
 .audio-level meter { width: 48%; }
 .expanded .audio-level { display: none; }
+.review-heading, .review-controls, .filename, .speed { display: flex; align-items: center; gap: 12px; }
+.review-heading { justify-content: space-between; flex-wrap: wrap; }
+.review-controls { padding: 18px 20px; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+.filename { flex: 1 1 160px; gap: 6px; min-width: 0; }
+.filename svg, .speed { color: var(--sub); }
+.filename input { border-radius: 6px; }
+.filename input:hover, .speed:hover { background: var(--hover); }
+.speed { gap: 0; border-radius: 6px; padding-left: 7px; }
+.speed select { width: auto; padding: 7px; }
+.expiry { width: 100%; margin: -10px 0 0; }
+.expiry button { height: 34px; font-size: 13px; }
+.sharing label input { margin-top: 7px; }
+@media (max-width: 600px) {
+  .filename { flex-basis: 100%; }
+  .review-controls { gap: 12px; padding: 14px; }
+  .review-controls .secondary { width: 100%; }
+}
+.delay { font-size: 13px; font-weight: 500; background: var(--panel); padding: 0 12px; gap: 10px; }
+.delay[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.delay[aria-pressed="true"] .toggle { background: #8867fa; }
+.delay[aria-pressed="true"] .toggle::before { transform: translateX(16px); }
+.delay .toggle { scale: .85; }
+.countdown { position: absolute; inset: 0; background: #0a0818bb; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 20px; }
+.countdown strong { font-size: 64px; line-height: 1; font-weight: 550; }
+.countdown button { border-color: #ffffff66; }
+.key-grid { margin-top: 15px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; font-size: 13px; color: var(--sub); }
+kbd { display: inline-block; min-width: 25px; text-align: center; padding: 3px 5px; border: 1px solid var(--edge); border-radius: 6px; margin-right: 8px; color: var(--text); background: var(--field); }
+dialog { max-height: 88dvh; overflow: auto; }
+@media (max-width: 600px) {
+  .review-heading { gap: 14px; }
+  .delay { min-height: 33px; }
+}

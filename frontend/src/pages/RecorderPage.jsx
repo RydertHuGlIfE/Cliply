@@ -1,5 +1,6 @@
+import { hosted } from '../modules/cloud'
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, LockKeyhole, Maximize, Minimize, MonitorUp, X } from 'lucide-react'
+import { AlertCircle, LockKeyhole, Maximize, Minimize, MonitorUp, Timer, X } from 'lucide-react'
 import FloatingBar from '../components/FloatingBar'
 import SetupPanel from '../components/SetupPanel'
 import RecordingPanel from '../components/RecordingPanel'
@@ -7,7 +8,7 @@ import PreviewPanel from '../components/PreviewPanel'
 import { chooseScreen, Recording, stopStream } from '../modules/recorder'
 import { CanvasCompositor } from '../modules/compositor'
 
-const defaults = { mic: false, systemAudio: false, monitor: false, desktop: false, camera: false, resolution: 1080, fps: 60 }
+const defaults = { delay: false, mic: false, systemAudio: false, monitor: false, desktop: false, camera: false, resolution: 1080, fps: 60 }
 
 export default function RecorderPage() {
     const [options, setOptions] = useState(defaults)
@@ -23,6 +24,7 @@ export default function RecorderPage() {
 function Studio({ options, setOptions, onComplete }) {
     const [recording, setRecording] = useState(false)
     const [paused, setPaused] = useState(false)
+    const [count, setCount] = useState(0)
     const [busy, setBusy] = useState(false)
     const [source, setSource] = useState(null)
     const [tool, setTool] = useState('cursor')
@@ -36,7 +38,7 @@ function Studio({ options, setOptions, onComplete }) {
 
     useEffect(() => {
         const controller = new AbortController()
-        fetch('/api/desktop/capabilities', { signal: controller.signal })
+        if (!hosted) fetch('/api/desktop/capabilities', { signal: controller.signal })
             .then(res => res.json()).then(setCapabilities).catch(() => {})
         const compositor = stage.current = new CanvasCompositor(canvas.current)
         function keydown(e) {
@@ -57,12 +59,30 @@ function Studio({ options, setOptions, onComplete }) {
         }
     }, [])
 
+    useEffect(() => {
+        function shortcuts(event) {
+            if (event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+                event.target.closest?.('input, select, dialog') || busy) return
+            const key = event.key.toLowerCase()
+            const tools = { v: 'cursor', p: 'pen', h: 'marker', a: 'arrow', b: 'box', e: 'eraser' }
+            if (!options.desktop && tools[key]) setTool(tools[key])
+            if (key === 'f') setExpanded(value => !value)
+            if (recording && key === ' ' && !event.target.closest?.('button')) {
+                event.preventDefault()
+                setPaused(session.current.pause())
+            }
+        }
+        window.addEventListener('keydown', shortcuts)
+        return () => window.removeEventListener('keydown', shortcuts)
+    }, [recording, options.desktop, busy])
+
     function resetCapture() {
         session.current?.close()
         session.current = null
         stopStream(stage.current.video?.srcObject)
         stage.current.stop()
         setSource(null)
+        setCount(0)
         setRecording(false)
         setPaused(false)
         setBusy(false)
@@ -115,6 +135,17 @@ function Studio({ options, setOptions, onComplete }) {
             }
             if (startImmediately) {
                 const capture = session.current = new Recording(stage.current)
+                if (hosted && options.systemAudio && !video.srcObject.getAudioTracks().length) {
+                    throw new Error('No audio shared. Choose a browser tab and enable audio sharing, or turn off System audio.')
+                }
+                if (options.delay) {
+                    for (let n = 3; n > 0; n--) {
+                        setCount(n)
+                        await new Promise(resolve => setTimeout(resolve, 1000))
+                        if (session.current !== capture || !stage.current) return
+                    }
+                    setCount(0)
+                }
                 await capture.start(options, onComplete, handleError, setMessage)
                 if (session.current === capture) setRecording(true)
             }
@@ -137,9 +168,15 @@ function Studio({ options, setOptions, onComplete }) {
     const aspect = source ? source.videoWidth / source.videoHeight : 16 / 9
     return (
         <>
-            <div className="heading">
+            <div className="heading review-heading">
+                <div>
                 <h1>Screen recorder</h1>
                 <p>Record your screen, annotate live, and share a private link.</p>
+                </div>
+                {!recording && <button className="secondary delay" disabled={busy} aria-pressed={options.delay}
+                    onClick={() => change('delay', !options.delay)}>
+                    <Timer />3s countdown<span className="toggle" />
+                </button>}
             </div>
             {message && <div className="notice" role="alert"><AlertCircle />{message}
                 <button className="icon" onClick={() => setMessage('')} aria-label="Dismiss"><X /></button>
@@ -164,6 +201,8 @@ function Studio({ options, setOptions, onComplete }) {
                             <small>{recording ? 'Use the floating toolbar over any app. Right-click to return to Pointer.'
                                 : 'Choose Start recording to show the desktop toolbar.'}</small>
                         </div>}
+                        {count > 0 && <div className="countdown" role="status"><strong>{count}</strong>
+                            <button className="secondary" onClick={resetCapture}>Cancel</button></div>}
                         <div className="preview-state">
                             <i className={recording && !paused ? 'red' : ''} />
                             {recording ? paused ? 'Paused' : 'Recording' : source ? 'Screen selected' : 'Preview'}
@@ -190,11 +229,12 @@ function Studio({ options, setOptions, onComplete }) {
                 {recording ?
                     <RecordingPanel {...{ session, stage, options, paused, setPaused }} onStop={stop}
                         onDiscard={() => { if (window.confirm('Discard this recording?')) resetCapture() }} /> :
-                    <SetupPanel {...{ options, change, busy, capabilities }} start={() => begin(true)} />}
+                    <SetupPanel {...{ options, change, busy, capabilities, count }} start={() => begin(true)} />}
             </div>
             <div className="footnote"><LockKeyhole size={15} />
                 {!source && tool !== 'cursor' ? 'Practice canvas. Select a screen to start fresh.' :
-                    'Recordings stay on your device until you choose to share.'}
+                    hosted ? 'Recorded locally. Only uploaded clips go to private cloud storage.' :
+                        'Recordings stay on your device until you choose to share.'}
             </div>
         </>
     )

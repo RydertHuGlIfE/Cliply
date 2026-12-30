@@ -1,3 +1,4 @@
+import { cloud, hosted } from '../modules/cloud'
 import { useState, useEffect } from 'react'
 import { ExternalLink, Check, Copy, Clock, Link2Off } from 'lucide-react'
 import { formatTime } from '../modules/uploader'
@@ -33,6 +34,11 @@ export default function SharePanel({ share, reset }) {
     }, [share])
     async function revoke() {
         try {
+            if (hosted) {
+                await cloud('revoke', { id: share.id, owner: share.owner })
+                reset()
+                return
+            }
             const response = await fetch('/video/' + share.id, { method: 'DELETE' })
             if (response.ok || response.status === 404) reset()
             else setError('Could not revoke the link.')

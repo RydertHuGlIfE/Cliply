@@ -7,7 +7,7 @@ const devices = [
     ['camera', 'Webcam', Video],
 ]
 
-export default function SetupPanel({ options, change, start, busy, capabilities }) {
+export default function SetupPanel({ options, change, start, busy, capabilities, count }) {
     return (
         <aside className="settings panel">
             <h2>Recording settings</h2>
@@ -52,7 +52,7 @@ export default function SetupPanel({ options, change, start, busy, capabilities 
                 </div>
             </fieldset>
             <button className="primary start" disabled={busy} onClick={start}>
-                {busy ? <><LoaderCircle className="spin" />Waiting for access</> : <><CircleDot />Start recording</>}
+                {busy ? <><LoaderCircle className="spin" />{count ? 'Starting in ' + count : 'Waiting for access'}</> : <><CircleDot />Start recording</>}
             </button>
         </aside>
     )
