@@ -11,10 +11,10 @@ Recording and saving locally work without an account. For internet sharing, Verc
 1. Create a dedicated project in the [Appwrite Console](https://cloud.appwrite.io). Copy its regional API endpoint and project ID.
 2. Under Storage, create a private bucket with ID `cliply-private`. Leave public permissions empty. Allow files of at least 4 MiB and include `bin` if you restrict extensions.
 3. Create a [server API key](https://appwrite.io/docs/advanced/platform/api-keys) with only `files.read` and `files.write` scopes. Keep it out of browser code and Git.
-4. Generate two independent secrets with the command below. Give the first only to people allowed to upload. Keep the second private for scheduled cleanup.
+4. Generate a random secret for scheduled cleanup.
 
 ```sh
-python -c "import secrets; print(secrets.token_urlsafe(32)); print(secrets.token_urlsafe(32))"
+python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
 5. Import the repository root in Vercel using the Other preset. Keep the build settings from [vercel.json](vercel.json). In Project Settings → Environment Variables, set the six production values in [.env.example](.env.example). Never add a `VITE_` prefix.
@@ -23,10 +23,9 @@ python -c "import secrets; print(secrets.token_urlsafe(32)); print(secrets.token
 | --- | --- |
 | `APPWRITE_ENDPOINT` | Regional endpoint including `/v1` |
 | `APPWRITE_PROJECT_ID` | Project ID |
-| `APPWRITE_BUCKET_ID` | Bucket ID, usually `cliply-private` |
+| `APPWRITE_BUCKET_ID` | The bucket ID shown beside its name in Appwrite Storage |
 | `APPWRITE_API_KEY` | Server key from step 3 |
-| `CLIPLY_UPLOAD_CODE` | First secret, at least 24 characters |
-| `CRON_SECRET` | Second secret |
+| `CRON_SECRET` | Random secret from step 4 |
 
 6. Deploy or redeploy after changing variables. Record a short clip, enter the upload code, and open the resulting link in a private window. Verify playback with its password, revoke the link from the original tab, then reload the viewer to confirm access is gone.
 
@@ -42,7 +41,7 @@ flowchart LR
   Cron[Vercel Cron] -->|Daily cleanup| API
 ```
 
-- The browser uploads 4 MiB parts through the API to stay below [Vercel's request limit](https://vercel.com/docs/functions/limitations). Only the server contacts Appwrite. Uploads must finish within one hour.
+- Anyone can upload a recording without an account or uploader code. The browser uploads 4 MiB parts through the API to stay below [Vercel's request limit](https://vercel.com/docs/functions/limitations). Only the server contacts Appwrite. Uploads must finish within one hour.
 - After the final part, the API returns a share link, password and owner token. It stores hashes of the password and owner token. Send the password separately. The server can read the video, so sharing is not end-to-end encrypted.
 - The viewer exchanges the password for a signed ticket and downloads all parts before playback. Large recordings need enough browser memory and bandwidth. Cliply accepts up to 2 GiB per recording, subject to available [Appwrite storage and bandwidth](https://appwrite.io/pricing).
 - Links expire after 5, 15 or 60 minutes. To remove the files sooner, revoke from the original tab before closing it. Expiry and revocation cannot recall downloaded copies.

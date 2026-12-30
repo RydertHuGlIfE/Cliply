@@ -23,11 +23,10 @@ export default function PreviewPanel({ blob, reset }) {
 
     async function upload(event) {
         event.preventDefault()
-        const code = event.currentTarget.elements.code?.value
         setProgress(0)
         setError('')
         try {
-            const result = await uploadBlob(blob, setProgress, { code, ttl })
+            const result = await uploadBlob(blob, setProgress, { ttl })
             setShare({ ...result, expires: Date.now() + result.ttl * 1000 })
         } catch (err) {
             setError(err.message)
@@ -87,9 +86,7 @@ export default function PreviewPanel({ blob, reset }) {
                             <button key={n} type="button" disabled={progress !== null} aria-pressed={ttl === n} onClick={() => setTtl(n)}>
                                 {n === 3600 ? '1 hour' : n / 60 + ' min'}
                             </button>)}</div>
-                        <label>Uploader code
-                            <input name="code" type="password" required placeholder="From the site owner" autoComplete="off" />
-                        </label>
+                        <p className="upload-note">Anyone can record and create a private share link. Viewers need the clip password.</p>
                     </>}
                     {error && <p role="alert">{error}</p>}
                     {progress !== null && <progress max={100} value={progress} />}

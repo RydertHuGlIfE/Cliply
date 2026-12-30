@@ -17,7 +17,7 @@ app = Flask(__name__)
 PART = 4 * 1024**2
 app.config["MAX_CONTENT_LENGTH"] = PART
 CONFIG = ("APPWRITE_ENDPOINT", "APPWRITE_PROJECT_ID", "APPWRITE_BUCKET_ID",
-          "APPWRITE_API_KEY", "CLIPLY_UPLOAD_CODE", "CRON_SECRET")
+          "APPWRITE_API_KEY", "CRON_SECRET")
 http = urllib3.PoolManager(timeout=urllib3.Timeout(connect=4, read=20), retries=False)
 
 
@@ -39,7 +39,12 @@ def files(method, path="", fields=None):
 
 
 def store(file_id, body):
-    files("POST", fields={"fileId": file_id, "file": (file_id + ".bin", body, "application/octet-stream")})
+    try:
+        files("POST", fields={"fileId": file_id, "file": (file_id + ".bin", body, "application/octet-stream")})
+    except StorageError as exc:
+        if exc.status == 404:
+            raise StorageError(400) from exc
+        raise
 
 
 def remove(file_id):
@@ -57,6 +62,8 @@ def error(message, status):
 @app.errorhandler(urllib3.exceptions.HTTPError)
 @app.errorhandler(StorageError)
 def storage_error(exc):
+    if request.method == "POST" and request.mimetype == "application/octet-stream" and getattr(exc, "status", None) == 400:
+        return error("Appwrite could not find this bucket. Check that APPWRITE_BUCKET_ID matches a bucket in this project.", 503)
     if getattr(exc, "status", None) == 404:
         return error("Recording unavailable or expired.", 404)
     return error("Appwrite storage unavailable. Check the bucket, permissions and quota.", 503)
@@ -82,8 +89,6 @@ def equal(value, expected):
 
 
 def prepare(data):
-    if not equal(data.get("code"), os.environ["CLIPLY_UPLOAD_CODE"]):
-        return error("Invalid uploader code.", 403)
     size, mime, ttl = data.get("size"), data.get("mime"), data.get("ttl")
     if type(size) is not int or not 0 < size <= 2 * 1024**3:
         return error("Choose a nonempty recording up to 2 GiB.", 400)
@@ -162,7 +167,7 @@ def invalid_ticket(_exc):
 @app.route("/", methods=["GET", "POST"])
 @app.route("/api/clips", methods=["GET", "POST"])
 def clips():
-    if any(not os.environ.get(k) for k in CONFIG) or len(os.environ["CLIPLY_UPLOAD_CODE"]) < 24:
+    if any(not os.environ.get(k) for k in CONFIG):
         return error("Cloud sharing is not configured. You can still download the recording.", 503)
     if request.method == "GET":
         return read_part() if "part" in request.args else cleanup()

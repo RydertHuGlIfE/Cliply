@@ -27,7 +27,7 @@ async function transfer(ticket, { part, body, signal }) {
 
 export async function uploadCloud(blob, onProgress, options) {
     const mime = blob.type.split(';')[0]
-    let result = await cloud('prepare', { ...options, size: blob.size, mime })
+    let result = await cloud('prepare', { ttl: options.ttl, size: blob.size, mime })
     const { partSize } = result
     for (let start = 0; start < blob.size; start += partSize) {
         const end = Math.min(start + partSize, blob.size)

@@ -34,7 +34,7 @@ export default function Header() {
                 <h3>2. Record and annotate</h3>
                 <p>Press Start recording. Draw over the preview. {!hosted && 'In the desktop toolbar, right-click to return to Pointer and use other apps.'} Use the pointer tool to move your camera. Keep this tab visible for smoother capture.</p>
                 <h3>3. Save or share</h3>
-                <p>Stop to review your clip. Download it locally or upload a private copy. {hosted ? 'Use the uploader code and choose when to expire the link.' : 'Local links expire after 15 minutes.'} Send the link and password separately.</p>
+                <p>Stop to review your clip. Download it locally or upload a private copy. {hosted ? 'Choose when the link expires.' : 'Local links expire after 15 minutes.'} Send the link and password separately.</p>
                 <h3>Preview shortcuts</h3>
                 <div className="key-grid">{Object.entries({V:'Pointer', P:'Pen', H:'Highlight', A:'Arrow', B:'Box', E:'Eraser', F:'Expand', Space:'Pause'}).map(([key, action]) =>
                     <span key={key}><kbd>{key}</kbd>{action}</span>)}</div>

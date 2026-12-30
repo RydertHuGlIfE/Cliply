@@ -12,7 +12,7 @@ class CloudTest(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "APPWRITE_ENDPOINT": "https://test.cloud.appwrite.io/v1",
             "APPWRITE_PROJECT_ID": "demo", "APPWRITE_API_KEY": "test-only",
-            "APPWRITE_BUCKET_ID": "private", "CLIPLY_UPLOAD_CODE": "a" * 32,
+            "APPWRITE_BUCKET_ID": "private",
             "CRON_SECRET": "b" * 32,
         }))
         self.api = clips.app.test_client()
@@ -52,7 +52,7 @@ class CloudTest(unittest.TestCase):
         return self.api.post("/api/clips", json={"action": action, **data})
 
     def prepare(self, size):
-        return self.call("prepare", size=size, mime="video/webm", ttl=900, code="a"*32).json
+        return self.call("prepare", size=size, mime="video/webm", ttl=900).json
 
     def send(self, ticket, blob):
         return self.api.post("/api/clips", headers={"X-Cliply-Ticket": ticket},
@@ -63,7 +63,7 @@ class CloudTest(unittest.TestCase):
 
     def test_limits_and_permissions(self):
         self.assertEqual(self.call("prepare").status_code, 403)
-        self.assertEqual(self.call("prepare", code="a"*32, size=2**31+1).status_code, 400)
+        self.assertEqual(self.call("prepare", size=2**31+1, mime="video/webm", ttl=900).status_code, 400)
         self.assertEqual(self.send("bad", b"data").status_code, 403)
         ticket = self.prepare(5)["ticket"]
         self.assertEqual(self.read(ticket).status_code, 403)
