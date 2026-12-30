@@ -15,6 +15,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 PART = 4 * 1024**2
+MAX_CLIP = 100 * 1024**2
 app.config["MAX_CONTENT_LENGTH"] = PART
 CONFIG = ("APPWRITE_ENDPOINT", "APPWRITE_PROJECT_ID", "APPWRITE_BUCKET_ID",
           "APPWRITE_API_KEY", "CRON_SECRET")
@@ -90,8 +91,8 @@ def equal(value, expected):
 
 def prepare(data):
     size, mime, ttl = data.get("size"), data.get("mime"), data.get("ttl")
-    if type(size) is not int or not 0 < size <= 2 * 1024**3:
-        return error("Choose a nonempty recording up to 2 GiB.", 400)
+    if type(size) is not int or not 0 < size <= MAX_CLIP:
+        return error("Choose a nonempty recording up to 100 MiB.", 400)
     if mime not in ("video/webm", "video/mp4") or ttl not in (300, 900, 3600):
         return error("Unsupported recording type or duration.", 400)
     state = dict(id="cl" + secrets.token_hex(15), size=size, mime=mime, ttl=ttl, index=0,

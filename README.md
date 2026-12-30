@@ -41,9 +41,10 @@ flowchart LR
   Cron[Vercel Cron] -->|Daily cleanup| API
 ```
 
-- Anyone can upload a recording without an account or uploader code. The browser uploads 4 MiB parts through the API to stay below [Vercel's request limit](https://vercel.com/docs/functions/limitations). Only the server contacts Appwrite. Uploads must finish within one hour.
+- Anyone can upload a recording without an account or uploader code, up to 100 MiB per clip. The browser uploads 4 MiB parts through the API to stay below [Vercel's request limit](https://vercel.com/docs/functions/limitations). Only the server contacts Appwrite. Uploads must finish within one hour.
+- In the Vercel project, add a Firewall rate limit rule for `POST /api/clips`, keyed by IP, set to 35 requests per 10 minutes, with the action set to block. This allows one full 100 MiB upload in a window while slowing repeated uploads. Vercel Hobby allows one rate limit rule per project. IP limits reduce abuse, but they cannot stop many different IPs.
 - After the final part, the API returns a share link, password and owner token. It stores hashes of the password and owner token. Send the password separately. The server can read the video, so sharing is not end-to-end encrypted.
-- The viewer exchanges the password for a signed ticket and downloads all parts before playback. Large recordings need enough browser memory and bandwidth. Cliply accepts up to 2 GiB per recording, subject to available [Appwrite storage and bandwidth](https://appwrite.io/pricing).
+- The viewer exchanges the password for a signed ticket and downloads all parts before playback. Large recordings need enough browser memory and bandwidth. Each shared recording is limited to 100 MiB.
 - Links expire after 5, 15 or 60 minutes. To remove the files sooner, revoke from the original tab before closing it. Expiry and revocation cannot recall downloaded copies.
 - [Vercel Cron](https://vercel.com/docs/cron-jobs/manage-cron-jobs) calls `/api/clips` daily at 03:15 UTC in production. It removes Cliply files older than three hours, including abandoned uploads. Expired files still consume space until cleanup succeeds.
 
@@ -134,7 +135,7 @@ On the review screen you can rename the local file, change playback speed from 0
 
 ## Local privacy and sharing
 
-- A recording stays local unless you upload it. Local downloads are ordinary video files. The 2 GiB upload limit applies to each recording.
+- A recording stays local unless you upload it. Local downloads are ordinary video files. The 100 MiB limit applies to hosted sharing.
 - Flask encrypts new uploads in 1 MiB chunks using AES-256-GCM, a fresh key per recording and a distinct nonce per chunk. Files live in `backend/uploads/temporary/`. Keys and metadata live in the server process. The server can decrypt the files for authorized playback.
 - The server stores a salted PBKDF2-SHA256 password hash with 1,000,000 iterations. Playback and revocation use separate path-scoped HTTP-only cookies. Share passwords separately from links.
 - The server checks expiry on every request. A background task removes expired encrypted files. Restarting Flask invalidates links immediately. Earlier plaintext recordings are left untouched.
