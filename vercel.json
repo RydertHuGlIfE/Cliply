@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [{ "path": "/api/clips", "schedule": "15 3 * * *" }],
   "framework": null,
   "installCommand": "npm --prefix frontend ci",
   "buildCommand": "npm --prefix frontend run build -- --mode hosted",

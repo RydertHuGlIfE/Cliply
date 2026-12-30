@@ -4,69 +4,49 @@ Capture a tab, window or display at up to 60 fps. Add a webcam and live annotati
 
 ## Deploy on Vercel
 
-No Cloudflare Tunnel, `cloudflared`, Wrangler, or local Cloudflare login is needed. Use the Cloudflare and Vercel dashboards. The site can record and download without a storage account. Hosted sharing requires R2 and an uploader code.
+Recording and saving locally work without an account. For internet sharing, Vercel serves the UI and Python API, and Appwrite Storage holds recordings in a private bucket.
+
+### One-time setup
+
+1. Create a dedicated project in the [Appwrite Console](https://cloud.appwrite.io). Copy its regional API endpoint and project ID.
+2. Under Storage, create a private bucket with ID `cliply-private`. Leave public permissions empty. Allow files of at least 4 MiB and include `bin` if you restrict extensions.
+3. Create a [server API key](https://appwrite.io/docs/advanced/platform/api-keys) with only `files.read` and `files.write` scopes. Keep it out of browser code and Git.
+4. Generate two independent secrets with the command below. Give the first only to people allowed to upload. Keep the second private for scheduled cleanup.
+
+```sh
+python -c "import secrets; print(secrets.token_urlsafe(32)); print(secrets.token_urlsafe(32))"
+```
+
+5. Import the repository root in Vercel using the Other preset. Keep the build settings from [vercel.json](vercel.json). In Project Settings → Environment Variables, set the six production values in [.env.example](.env.example). Never add a `VITE_` prefix.
+
+| Variable | Value |
+| --- | --- |
+| `APPWRITE_ENDPOINT` | Regional endpoint including `/v1` |
+| `APPWRITE_PROJECT_ID` | Project ID |
+| `APPWRITE_BUCKET_ID` | Bucket ID, usually `cliply-private` |
+| `APPWRITE_API_KEY` | Server key from step 3 |
+| `CLIPLY_UPLOAD_CODE` | First secret, at least 24 characters |
+| `CRON_SECRET` | Second secret |
+
+6. Deploy or redeploy after changing variables. Record a short clip, enter the upload code, and open the resulting link in a private window. Verify playback with its password, revoke the link from the original tab, then reload the viewer to confirm access is gone.
 
 ### How sharing works
 
 ```mermaid
-sequenceDiagram
-    actor Creator
-    participant App as Cliply in the browser
-    participant API as Vercel /api/clips
-    participant R2 as Private Cloudflare R2
-    actor Viewer
-    Creator->>App: Record, annotate and review locally
-    App->>API: Uploader code, size, type and lifetime
-    API->>R2: Store password hash, revocation hash and settings
-    API-->>App: Signed PUT URL, link, password and owner token
-    App->>R2: Upload video directly over HTTPS
-    Creator->>Viewer: Share link and password separately
-    Viewer->>API: Open link and submit password
-    API->>R2: Read metadata and check upload time
-    API-->>Viewer: Signed playback and download URLs
-    Viewer->>R2: Stream or download directly
-    App->>API: Revoke using owner token
-    API->>R2: Delete video and metadata
+flowchart LR
+  Recorder -->|Upload code and video parts| API[Vercel API]
+  API -->|Private files and metadata| Storage[Appwrite Storage]
+  Viewer -->|Password| API
+  Storage -->|Video parts| API
+  API -->|Authorized download| Viewer
+  Cron[Vercel Cron] -->|Daily cleanup| API
 ```
 
-**Why two services?** Vercel hosts the frontend and runs a small Python function. Video bytes bypass the [function payload limit](https://vercel.com/docs/functions/limitations). R2 stores two private objects per clip under `clips/`, one video and one JSON metadata file. This avoids a database, server memory state, or a persistent filesystem on Vercel. A function restart does not break links.
-
-**Who can do what?** Anyone can record locally. The site owner's uploader code authorizes a new upload. A separate random password unlocks one clip. The creator's revocation token stays in the current page, so revoke before closing or refreshing it. The R2 secret stays on Vercel. Treat [signed URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) as temporary bearer credentials. Anyone with one can use it until it expires or the object is removed.
-
-**How long does a clip live?** The signed upload URL lasts five minutes. Playback access lasts 5, 15 or 60 minutes from upload completion. The API refuses expired links and limits signed reads to the remaining lifetime. Expiration cannot recall downloads or already buffered data. The bucket lifecycle rule below removes old objects separately, including abandoned uploads. For immediate deletion, use **Revoke link**. The hosted path relies on private R2 storage and provider-managed encryption at rest. It does not implement end-to-end encryption.
-
-### One-time setup
-
-1. In Cloudflare, enable R2, create a dedicated private bucket (for example `cliply-private`), and keep public access disabled. Copy its S3 endpoint, without the bucket name. In **Settings → Object lifecycle rules**, add a rule to delete objects with prefix `clips/` after **1 day**. [R2 lifecycle guide](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
-2. Create an [R2 API token](https://developers.cloudflare.com/r2/api/tokens/) with **Object Read & Write** scoped to this bucket. Save the Access Key ID and Secret Access Key when shown.
-3. Import the Git repository into Vercel. Use the **repository root**, select **Other** as the framework preset, and use the build settings from `vercel.json`. The hosted build uses `frontend/dist`, `api/clips.py` and the root `requirements.txt`. The local Flask desktop service is separate.
-4. Set the following server-side environment variables in Vercel before deploying. Never use the `VITE_` prefix for credentials. Redeploy after changes.
-
-| Variable | Value |
-| --- | --- |
-| `R2_ENDPOINT` | S3 endpoint such as `https://ACCOUNT_ID.r2.cloudflarestorage.com` |
-| `R2_BUCKET` | Private bucket name |
-| `R2_ACCESS_KEY_ID` | R2 access key ID |
-| `R2_SECRET_ACCESS_KEY` | R2 secret access key |
-| `CLIPLY_UPLOAD_CODE` | A random secret of at least 24 characters shared only with trusted creators |
-
-Generate a code with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Keep secrets in Vercel or an ignored local environment file. The committed `.env.example` contains placeholders only.
-
-5. After deployment, open **R2 → bucket → Settings → CORS policy** and replace the example origin below with your exact production origin, without a trailing slash. Add each trusted custom domain or preview origin separately. [R2 CORS instructions](https://developers.cloudflare.com/r2/buckets/cors/).
-
-```json
-[
-  {
-    "AllowedOrigins": ["https://your-project.vercel.app"],
-    "AllowedMethods": ["PUT", "GET", "HEAD"],
-    "AllowedHeaders": ["Content-Type", "If-None-Match", "Range"],
-    "ExposeHeaders": ["ETag", "Content-Range", "Accept-Ranges"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
-
-6. Record a test clip, upload it with the creator code, then open the link in a private browser window. Try the wrong and correct passwords, seek, download, revoke, and reload. If uploads fail in the browser, check the exact CORS origin, bucket permissions and endpoint. Before opening the site broadly, configure Vercel rate limits on `/api/clips` and monitor R2 usage. Keep the uploader code private.
+- The browser uploads 4 MiB parts through the API to stay below [Vercel's request limit](https://vercel.com/docs/functions/limitations). Only the server contacts Appwrite. Uploads must finish within one hour.
+- After the final part, the API returns a share link, password and owner token. It stores hashes of the password and owner token. Send the password separately. The server can read the video, so sharing is not end-to-end encrypted.
+- The viewer exchanges the password for a signed ticket and downloads all parts before playback. Large recordings need enough browser memory and bandwidth. Cliply accepts up to 2 GiB per recording, subject to available [Appwrite storage and bandwidth](https://appwrite.io/pricing).
+- Links expire after 5, 15 or 60 minutes. To remove the files sooner, revoke from the original tab before closing it. Expiry and revocation cannot recall downloaded copies.
+- [Vercel Cron](https://vercel.com/docs/cron-jobs/manage-cron-jobs) calls `/api/clips` daily at 03:15 UTC in production. It removes Cliply files older than three hours, including abandoned uploads. Expired files still consume space until cleanup succeeds.
 
 ### Hosted and local features
 
@@ -74,10 +54,10 @@ Generate a code with `python -c "import secrets; print(secrets.token_urlsafe(32)
 | --- | --- | --- |
 | Screen recording, webcam, browser audio, preview annotations | Yes | Yes |
 | Desktop-wide overlay and optional PipeWire audio monitor | No | On supported desktops |
-| Sharing | Internet link via private R2 | Same computer via Flask |
+| Sharing | Internet link via private Appwrite Storage | Same computer via Flask |
 | Expiry | 5, 15 or 60 minutes | 15 minutes |
 
-For hosted checks, install the root requirements in a virtual environment and run `python -m unittest discover -s tests -v`. These tests sign real URLs against mocked storage. Run `npm --prefix frontend run build -- --mode hosted` to check the production bundle.
+For hosted checks, install the root requirements in a virtual environment and run `python -m unittest discover -s tests -v`. These tests simulate Appwrite Storage and exercise signed transfers, expiry and deletion. Run `npm --prefix frontend run build -- --mode hosted` to check the production bundle.
 
 ## Install
 

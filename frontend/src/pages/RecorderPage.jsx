@@ -169,10 +169,7 @@ function Studio({ options, setOptions, onComplete }) {
     return (
         <>
             <div className="heading review-heading">
-                <div>
-                <h1>Screen recorder</h1>
-                <p>Record your screen, annotate live, and share a private link.</p>
-                </div>
+                <h1>{recording ? paused ? 'Recording paused' : 'Recording in progress' : 'New recording'}</h1>
                 {!recording && <button className="secondary delay" disabled={busy} aria-pressed={options.delay}
                     onClick={() => change('delay', !options.delay)}>
                     <Timer />3s countdown<span className="toggle" />
@@ -205,7 +202,7 @@ function Studio({ options, setOptions, onComplete }) {
                             <button className="secondary" onClick={resetCapture}>Cancel</button></div>}
                         <div className="preview-state">
                             <i className={recording && !paused ? 'red' : ''} />
-                            {recording ? paused ? 'Paused' : 'Recording' : source ? 'Screen selected' : 'Preview'}
+                            {recording ? paused ? 'Paused' : 'Recording' : source ? 'Screen selected' : options.resolution + 'p / ' + options.fps + ' fps'}
                         </div>
                         <div className="stage-actions row">
                             {source && !recording && !busy &&
@@ -217,9 +214,9 @@ function Studio({ options, setOptions, onComplete }) {
                         </div>
                         {!source && tool === 'cursor' && (
                             <button className="choose" disabled={busy} onClick={() => begin(false)}>
-                                <span><MonitorUp size={32} strokeWidth={1.65} /></span>
-                                <strong>{busy ? 'Waiting for permission' : 'Select screen'}</strong>
-                                <small>Choose a tab, window, or entire screen</small>
+                                <img src="/screen.svg" alt="" />
+                                <strong><MonitorUp size={17} />{busy ? 'Waiting for permission' : 'Select screen'}</strong>
+                                <small>Tab, window, or entire screen</small>
                             </button>
                         )}
                     </div>
@@ -231,10 +228,13 @@ function Studio({ options, setOptions, onComplete }) {
                         onDiscard={() => { if (window.confirm('Discard this recording?')) resetCapture() }} /> :
                     <SetupPanel {...{ options, change, busy, capabilities, count }} start={() => begin(true)} />}
             </div>
+            <div className="studio-footer">
             <div className="footnote"><LockKeyhole size={15} />
                 {!source && tool !== 'cursor' ? 'Practice canvas. Select a screen to start fresh.' :
-                    hosted ? 'Recorded locally. Only uploaded clips go to private cloud storage.' :
-                        'Recordings stay on your device until you choose to share.'}
+                    hosted ? 'Only clips you share are uploaded.' :
+                        'Stays in this tab until you download or share.'}
+            </div>
+            {!options.desktop && <div className="shortcut-tip"><kbd>P</kbd> Pen <kbd>E</kbd> Erase <kbd>F</kbd> Expand</div>}
             </div>
         </>
     )

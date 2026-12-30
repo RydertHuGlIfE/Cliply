@@ -1,3 +1,4 @@
 # Only the hosted API runs in Vercel functions.
 Flask>=3.1,<4
-boto3>=1.37,<2
+itsdangerous>=2.2,<3
+urllib3>=2.6,<3

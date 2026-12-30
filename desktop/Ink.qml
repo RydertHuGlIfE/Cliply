@@ -48,8 +48,8 @@ Item {
     Rectangle {
         id: bar
         parent: overlay.toolbarHost
-        color: "#1b1925"
-        border.color: "#524b67"
+        color: "#1c1d1a"
+        border.color: "#52534d"
         radius: 14
         width: Math.min(overlay.width - 16, overlay.folded ? 120 : 840)
         height: controls.height + 16
@@ -63,7 +63,7 @@ Item {
             required property string label
             property bool selected: false
             signal clicked()
-            color: selected ? "#7852ed" : hit.containsMouse ? "#373345" : "transparent"
+            color: selected ? "#ad3914" : hit.containsMouse ? "#393a36" : "transparent"
             radius: 7
             width: caption.implicitWidth + 18
             height: 32
@@ -71,7 +71,7 @@ Item {
                 id: caption
                 anchors.centerIn: parent
                 text: action.label
-                color: "#f7f6ff"
+                color: "#faf9f5"
                 font.pixelSize: 13
                 font.weight: Font.Medium
             }
@@ -120,7 +120,7 @@ Item {
                         height: width
                         radius: width / 2
                         border.width: overlay.ink.toString() === swatch.modelData ? 3 : 0
-                        border.color: "#ad98ff"
+                        border.color: "#ff865f"
                     }
                     MouseArea {
                         anchors.fill: parent

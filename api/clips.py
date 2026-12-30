@@ -1,122 +1,199 @@
-"""Vercel control plane. Video bytes go directly between the browser and R2."""
+"""Stateless Vercel API for private, temporary Appwrite recordings."""
 import hashlib
 import json
 import os
 import re
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
-from flask import Flask, jsonify, request
+import urllib3
+from flask import Flask, Response, jsonify, request
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 4096
-CONFIG = ("R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "CLIPLY_UPLOAD_CODE")
+PART = 4 * 1024**2
+app.config["MAX_CONTENT_LENGTH"] = PART
+CONFIG = ("APPWRITE_ENDPOINT", "APPWRITE_PROJECT_ID", "APPWRITE_BUCKET_ID",
+          "APPWRITE_API_KEY", "CLIPLY_UPLOAD_CODE", "CRON_SECRET")
+http = urllib3.PoolManager(timeout=urllib3.Timeout(connect=4, read=20), retries=False)
 
 
-def storage():
-    return boto3.client(
-        "s3", endpoint_url=os.environ["R2_ENDPOINT"], region_name="auto",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-        config=Config(signature_version="s3v4", request_checksum_calculation="when_required",
-                      connect_timeout=4, read_timeout=8, retries={"max_attempts": 1}),
-    )
+class StorageError(Exception):
+    def __init__(self, status):
+        self.status = status
 
 
-@app.after_request
-def private(response):
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
+def files(method, path="", fields=None):
+    base = os.environ["APPWRITE_ENDPOINT"].rstrip("/")
+    bucket = os.environ["APPWRITE_BUCKET_ID"]
+    headers = {"X-Appwrite-Project": os.environ["APPWRITE_PROJECT_ID"],
+               "X-Appwrite-Key": os.environ["APPWRITE_API_KEY"]}
+    response = http.request(method, f"{base}/storage/buckets/{bucket}/files{path}",
+                            headers=headers, fields=fields, redirect=False)
+    if not 200 <= response.status < 300:
+        raise StorageError(response.status)
+    return response.data
+
+
+def store(file_id, body):
+    files("POST", fields={"fileId": file_id, "file": (file_id + ".bin", body, "application/octet-stream")})
+
+
+def remove(file_id):
+    try:
+        files("DELETE", "/" + file_id)
+    except StorageError as exc:
+        if exc.status != 404:
+            raise
 
 
 def error(message, status):
     return jsonify(error=message), status
 
 
-@app.errorhandler(BotoCoreError)
-@app.errorhandler(ClientError)
+@app.errorhandler(urllib3.exceptions.HTTPError)
+@app.errorhandler(StorageError)
 def storage_error(exc):
-    if isinstance(exc, ClientError) and exc.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+    if getattr(exc, "status", None) == 404:
         return error("Recording unavailable or expired.", 404)
-    return error("Storage unavailable. Check the deployment configuration.", 503)
+    return error("Appwrite storage unavailable. Check the bucket, permissions and quota.", 503)
 
 
-def prepare(data, bucket):
-    code = data.get("code")
-    if not isinstance(code, str) or not secrets.compare_digest(code.encode(), os.environ["CLIPLY_UPLOAD_CODE"].encode()):
+@app.after_request
+def private(response):
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def part_id(clip_id, index):
+    return f"{clip_id}-{index:03d}"
+
+
+def signer(purpose):
+    return URLSafeTimedSerializer(os.environ["APPWRITE_API_KEY"], salt="cliply-" + purpose)
+
+
+def equal(value, expected):
+    return isinstance(value, str) and secrets.compare_digest(value.encode(), expected.encode())
+
+
+def prepare(data):
+    if not equal(data.get("code"), os.environ["CLIPLY_UPLOAD_CODE"]):
         return error("Invalid uploader code.", 403)
     size, mime, ttl = data.get("size"), data.get("mime"), data.get("ttl")
     if type(size) is not int or not 0 < size <= 2 * 1024**3:
         return error("Choose a nonempty recording up to 2 GiB.", 400)
     if mime not in ("video/webm", "video/mp4") or ttl not in (300, 900, 3600):
         return error("Unsupported recording type or duration.", 400)
+    state = dict(id="cl" + secrets.token_hex(15), size=size, mime=mime, ttl=ttl, index=0,
+                 until=int(time.time()) + 3600)
+    return jsonify(ticket=signer("upload").dumps(state), partSize=PART)
 
-    client = storage()
-    clip_id = secrets.token_hex(16)
+
+def upload():
+    # Only a successful write issues the ticket for the next part. A manifest
+    # is published after the last part, so incomplete uploads cannot be viewed.
+    state = signer("upload").loads(request.headers.get("X-Cliply-Ticket", ""), max_age=3600)
+    clip_id, index = state["id"], state["index"]
+    if time.time() >= state["until"]:
+        return error("Upload expired. Please retry.", 410)
+    remaining = state["size"] - index * PART
+    body = request.get_data()
+    if len(body) != min(PART, remaining):
+        return error("Incomplete recording part.", 400)
+    store(part_id(clip_id, index), body)
+    if remaining > PART:
+        state["index"] += 1
+        return jsonify(ticket=signer("upload").dumps(state))
+
     password, owner = secrets.token_urlsafe(12), secrets.token_urlsafe(32)
     meta = dict(password=generate_password_hash(password, method="pbkdf2:sha256:1000000"),
-                owner=hashlib.sha256(owner.encode()).hexdigest(), ttl=ttl, size=size, mime=mime)
-    client.put_object(Bucket=bucket, Key=f"clips/{clip_id}.json", Body=json.dumps(meta).encode(),
-                      ContentType="application/json")
-    url = client.generate_presigned_url("put_object", Params={
-        "Bucket": bucket, "Key": f"clips/{clip_id}.video", "ContentType": mime,
-        "ContentLength": size, "IfNoneMatch": "*",
-    }, ExpiresIn=300)
-    return jsonify(id=clip_id, upload=url, password=password, owner=owner, ttl=ttl,
+                owner=hashlib.sha256(owner.encode()).hexdigest(), expires=time.time() + state["ttl"],
+                size=state["size"], mime=state["mime"], parts=index + 1)
+    store(clip_id, json.dumps(meta).encode())
+    return jsonify(id=clip_id, password=password, owner=owner, ttl=state["ttl"],
                    shareUrl=f"/view/{clip_id}")
 
 
-@app.route("/", methods=["POST"])
-@app.route("/api/clips", methods=["POST"])
+def read_part():
+    access = signer("viewer").loads(request.headers.get("X-Cliply-Ticket", ""), max_age=3600)
+    index = request.args.get("part", type=int)
+    if index is None or not 0 <= index < access["parts"]:
+        return error("Invalid part.", 400)
+    if time.time() >= access["expires"]:
+        return error("Recording expired.", 404)
+    body = files("GET", "/" + part_id(access["id"], index) + "/download")
+    return Response(body, mimetype="application/octet-stream")
+
+
+def cleanup():
+    if not equal(request.headers.get("Authorization"), "Bearer " + os.environ["CRON_SECRET"]):
+        return error("Unauthorized.", 401)
+    # A session can upload for one hour and remain available for one more.
+    cutoff = time.time() - 3 * 3600
+    expired = []
+    cursor = None
+    while True:
+        queries = [{"method": "limit", "values": [100]}]
+        if cursor:
+            queries.append({"method": "cursorAfter", "values": [cursor]})
+        page = json.loads(files("GET", fields=[("queries[]", json.dumps(q)) for q in queries]))["files"]
+        for item in page:
+            if (re.fullmatch(r"cl[0-9a-f]{30}(-[0-9]{3})?", item["$id"])
+                    and datetime.fromisoformat(item["$createdAt"].replace("Z", "+00:00")).timestamp() < cutoff):
+                expired.append(item["$id"])
+        if len(page) < 100:
+            break
+        cursor = page[-1]["$id"]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(remove, expired))
+    return jsonify(removed=len(expired))
+
+
+@app.errorhandler(BadSignature)
+def invalid_ticket(_exc):
+    return error("Invalid or expired transfer ticket.", 403)
+
+
+@app.route("/", methods=["GET", "POST"])
+@app.route("/api/clips", methods=["GET", "POST"])
 def clips():
-    if any(not os.environ.get(key) for key in CONFIG) or len(os.environ["CLIPLY_UPLOAD_CODE"]) < 24:
+    if any(not os.environ.get(k) for k in CONFIG) or len(os.environ["CLIPLY_UPLOAD_CODE"]) < 24:
         return error("Cloud sharing is not configured. You can still download the recording.", 503)
+    if request.method == "GET":
+        return read_part() if "part" in request.args else cleanup()
+    if request.mimetype == "application/octet-stream":
+        return upload()
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return error("Expected a JSON request.", 400)
-    bucket = os.environ["R2_BUCKET"]
     action = data.get("action")
     if action == "prepare":
-        return prepare(data, bucket)
+        return prepare(data)
     clip_id = data.get("id")
-    if not isinstance(clip_id, str) or not re.fullmatch("[a-f0-9]{32}", clip_id):
+    if not isinstance(clip_id, str) or not re.fullmatch("cl[0-9a-f]{30}", clip_id):
         return error("Invalid link.", 404)
-    client = storage()
-    key = f"clips/{clip_id}"
-    meta = json.loads(client.get_object(Bucket=bucket, Key=key + ".json")["Body"].read())
-    video = {"Bucket": bucket, "Key": key + ".video"}
+    meta = json.loads(files("GET", "/" + clip_id + "/download"))
     if action == "revoke":
         owner = data.get("owner")
         if not isinstance(owner, str) or not secrets.compare_digest(
                 hashlib.sha256(owner.encode()).hexdigest(), meta["owner"]):
             return error("Only the uploader can revoke a recording.", 403)
-        client.delete_object(**video)
-        client.delete_object(Bucket=bucket, Key=key + ".json")
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(remove, [part_id(clip_id, i) for i in range(meta["parts"])]))
+        remove(clip_id)
         return jsonify(success=True)
-
-    head = client.head_object(**video)
-    deadline = head["LastModified"].timestamp() + meta["ttl"]
-    remaining = int(deadline - time.time())
-    if remaining <= 0 or head["ContentLength"] != meta["size"] or head["ContentType"] != meta["mime"]:
-        return error("Recording unavailable or expired.", 404)
+    remaining = int(meta["expires"] - time.time())
+    if remaining <= 0:
+        return error("Recording expired.", 404)
     if action == "info":
         return jsonify(ttl=remaining, size=meta["size"], mime=meta["mime"])
     password = data.get("password")
     if action != "verify" or not isinstance(password, str) or not check_password_hash(meta["password"], password):
         return error("Incorrect password.", 401)
-    remaining = int(deadline - time.time())
-    if remaining < 1:
-        return error("Recording expired.", 404)
-
-    def signed(disposition):
-        filename = "cliply." + meta["mime"].split("/")[1]
-        return client.generate_presigned_url("get_object", Params={
-            **video, "ResponseContentDisposition": f'{disposition}; filename="{filename}"',
-            "ResponseCacheControl": "private, no-store",
-        }, ExpiresIn=remaining)
-
-    return jsonify(success=True, playback=signed("inline"), download=signed("attachment"))
+    ticket = signer("viewer").dumps(dict(id=clip_id, parts=meta["parts"], expires=meta["expires"]))
+    return jsonify(ticket=ticket, parts=meta["parts"])

@@ -1,5 +1,5 @@
-import { cloud, hosted } from '../modules/cloud'
-import { useEffect, useState } from 'react'
+import { cloud, hosted, loadCloud } from '../modules/cloud'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Clock, Download, LockKeyhole, Unlock } from 'lucide-react'
 import { formatBytes, formatTime } from '../modules/uploader'
@@ -13,11 +13,17 @@ function Viewer({ id }) {
     const [info, setInfo] = useState(null)
     const [ttl, setTtl] = useState(null)
     const [unlocked, setUnlocked] = useState(false)
+    const transfer = useRef(null)
+    const [progress, setProgress] = useState(null)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const [unavailable, setUnavailable] = useState('')
     const api = '/api/video/' + id
-    const src = unlocked?.playback || '/video/' + id
+    const src = hosted ? unlocked : '/video/' + id
+
+    useEffect(() => () => {
+        if (hosted && unlocked) URL.revokeObjectURL(unlocked)
+    }, [unlocked])
 
     useEffect(() => {
         const controller = new AbortController()
@@ -37,6 +43,8 @@ function Viewer({ id }) {
                     const remaining = Math.ceil((deadline - Date.now()) / 1000)
                     if (remaining <= 0) {
                         clearInterval(interval)
+                        transfer.current?.abort()
+                        setUnlocked(false)
                         setUnavailable('This recording has expired.')
                     } else setTtl(remaining)
                 }, 1000)
@@ -44,7 +52,7 @@ function Viewer({ id }) {
             .catch(err => {
                 if (!controller.signal.aborted) setUnavailable(err.message)
             })
-        return () => { controller.abort(); clearInterval(interval) }
+        return () => { transfer.current?.abort(); controller.abort(); clearInterval(interval) }
     }, [api, id])
 
     async function verify(event) {
@@ -54,7 +62,9 @@ function Viewer({ id }) {
         setError('')
         try {
             if (hosted) {
-                setUnlocked(await cloud('verify', { id, password }))
+                const controller = transfer.current = new AbortController()
+                const blob = await loadCloud(id, password, info, setProgress, controller.signal)
+                if (!controller.signal.aborted) setUnlocked(URL.createObjectURL(blob))
                 return
             }
             const response = await fetch(api + '/verify', {
@@ -67,7 +77,7 @@ function Viewer({ id }) {
             else if (response.status === 404) setUnavailable(data.error)
             else setError(data.error)
         } catch (err) { setError(err.message) }
-        finally { setBusy(false) }
+        finally { setBusy(false); setProgress(null) }
     }
 
     return (
@@ -81,7 +91,10 @@ function Viewer({ id }) {
                             <p>Enter the password from the person who sent you this link.</p>
                             <input name="password" type="password" autoComplete="off" placeholder="Password" required maxLength={128} aria-label="Password" />
                             {error && <p role="alert">{error}</p>}
-                            <button className="primary" disabled={busy} type="submit"><Unlock />Unlock recording</button>
+                            {progress !== null && <progress max={100} value={progress} />}
+                            <button className="primary" disabled={busy} type="submit"><Unlock />
+                                {busy ? progress === null ? 'Verifying…' : 'Loading ' + progress + '%' : 'Unlock recording'}
+                            </button>
                             <p className="row"><Clock size={16} />Expires in {formatTime(ttl)}</p>
                         </form>
                     ) : (
@@ -91,7 +104,7 @@ function Viewer({ id }) {
                             {error && <p role="alert">{error}</p>}
                             <div className="spread">
                                 <p>{formatBytes(info.size)} &middot; Expires in {formatTime(ttl)}</p>
-                                <a className="secondary" download={'cliply.' + info.mime.split('/')[1]} href={unlocked.download || src}><Download />Download</a>
+                                <a className="secondary" download={'cliply.' + info.mime.split('/')[1]} href={src}><Download />Download</a>
                             </div>
                         </section>
                     )}
